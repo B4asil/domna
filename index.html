@@ -2,6 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
+<meta name="game-version" content="10">
 <title>ضومنة أونلاين</title>
 <meta name="description" content="لعبة ضومنة عربي أونلاين من 2 إلى 4 لاعبين، بدون تسجيل دخول.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -75,6 +76,7 @@ input{height:48px;font-size:17px;border:0;border-radius:10px;padding:0 14px;back
         <div id="net" role="status">جاري الاتصال باللاعبين…</div>
         <hr>
         <button class="line" id="solo">العب ضد الجهاز</button>
+        <div id="ver" style="text-align:center;color:var(--soft);font-size:14px"></div>
       </div>
     </div>
   </main>
@@ -226,7 +228,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 {
 /* اتصال اللاعبين: كل جهاز يرسل حالته لخادمي MQTT عامين مجانيين معًا، فإذا تعطل واحد كفى الثاني.
    إذا سويت لعبة ثانية من هذا الملف غيّر NS عشان ما تختلط الطاولات. */
-const NS='domna-GLVdezREy9px-v1',HOSTS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+const NS='domna-GLVdezREy9px-v'+document.querySelector('meta[name=game-version]').content,HOSTS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
 const makeRoom=()=>{
   const peer=Math.random().toString(36).slice(2,12)+Date.now().toString(36),map=new Map,ph=[],ch=[],enc=o=>JSON.stringify(o);
   let my={},seq=0,con=false,quiet=0,sendT,fireT,beat=Date.now(),up=0;
@@ -263,6 +265,7 @@ const makeRoom=()=>{
     presence:async p=>{my={...my};for(const k in p)p[k]===null?delete my[k]:my[k]=JSON.parse(JSON.stringify(p[k]));send();fire()},
     onPeers(f){ph.push(f);fire()},onConnection(f){ch.push(f);setTimeout(()=>f(con),0)}}};
 
+const VER=+document.querySelector('meta[name=game-version]').content;
 const $=i=>document.getElementById(i),E=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),copy=o=>JSON.parse(JSON.stringify(o));
 const store=(s,k,v)=>{try{const S=window[s];if(v===undefined)return JSON.parse(S.getItem(k));v===null?S.removeItem(k):S.setItem(k,JSON.stringify(v))}catch{return null}};
 const rid=()=>Math.random().toString(36).slice(2,10);
@@ -327,7 +330,9 @@ function deal(s){
   s.chain=[];s.cs=0;s.pass=0;s.must=-1;s.any=false;s.res=null;s.last=null;s.rn++;s.ph='play';
   if(s.opener<0){let best=-1,who=0;s.hands.forEach((h,i)=>h.forEach(t=>{const v=(dbl(t)?100:0)+pips(t);if(v>best){best=v;who=i;s.must=t}}));s.opener=who}
   s.turn=s.opener;
-  if(s.must<0&&isTeam(s)){const c=[s.opener,(s.opener+2)%4].filter(i=>s.hands[i].some(dbl));
+  if(s.must<0&&isTeam(s)){const k=[s.opener,(s.opener+2)%4].find(i=>s.hands[i].includes(27));
+    if(k!==undefined){s.must=27;s.turn=k;return}                  /* الشيش عند الفريق الفايز: إجباري */
+    const c=[s.opener,(s.opener+2)%4].filter(i=>s.hands[i].some(dbl));
     if(c.length){s.any=true;s.turn=c.find(i=>!s.seats[i].b)??c[0]}}}
 function startMatch(s){s.score=Array(isTeam(s)?2:s.seats.length).fill(0);s.fed=s.score.map(()=>false);s.opener=-1;s.rn=0;deal(s)}
 function finish(s,why,w){
@@ -336,6 +341,7 @@ function finish(s,why,w){
   if(win>=0){sums.forEach((x,i)=>{if(side(s,i)!==side(s,win))pts+=x});const k=side(s,win);
     if(s.fed[k])add=Math.floor(pts/TEN);else if(pts>=FATOOR){s.fed[k]=true;add=Math.floor(pts/TEN);f=1}else f=2;
     s.score[k]+=add;s.opener=win}
+  if(why==='block')s.opener=-1;                                   /* بعد أي قفلة: الشيش يفتح، من أي فريق كان */
   s.res={why,win,pts,add,f,dbl:-1};s.ph=win>=0&&s.score[side(s,win)]>=s.opt.target?'over':'round'}
 const next=s=>{s.turn=(s.turn+1)%s.seats.length};
 function put(s,i,t,e){const o=orient(s,t,e);s.hands[i]=s.hands[i].filter(x=>x!==t);if(e==='l'){s.chain.unshift(o);s.cs++}else s.chain.push(o);s.last={k:'play',s:i,t}}
@@ -347,7 +353,7 @@ function lock(s){const x=ends(s),fit=t=>T[t].includes(x[0])||T[t].includes(x[1])
   s.hands.forEach((h,i)=>h.forEach(t=>{if(fit(t))c.push([t,i])}));
   if(!c.length)return finish(s,'block');
   if(c.length===1&&dbl(c[0][0])){const[t,i]=c[0];put(s,i,t,T[t][0]===x[1]?'r':'l');
-    if(s.hands[i].length)finish(s,'block');else finish(s,'out',i);s.res.dbl=t}}
+    if(s.hands[i].length)finish(s,'block');else finish(s,'out',i);s.res.dbl=t;s.opener=-1}}
 function drawOne(s){s.hands[s.turn].push(s.bone.pop());s.last={k:'draw',s:s.turn}}
 function passTurn(s){s.last={k:'pass',s:s.turn};if(++s.pass>=s.seats.length)finish(s,'block');else next(s)}
 const canDraw=s=>s.opt.draw&&s.bone.length>0;
@@ -362,11 +368,11 @@ function auto(s){const m=moves(s,s.turn);if(!m.length)return canDraw(s)?drawOne(
 let S=null,code=null,room=null,me=store('sessionStorage','dm.id')||rid(),name=store('localStorage','dm.name')||'',sel=null,changed=0,seen={},joinT=0,joinEnd=0,cnt=0,sound=true,hidModal=0,netTimer,away='',beat=Date.now();
 store('sessionStorage','dm.id',me);
 const int=(x,a,b)=>Number.isInteger(x)&&x>=a&&x<=b,tl=h=>Array.isArray(h)&&h.length<=28&&h.every(t=>int(t,0,27));
-function valid(s){try{const n=s.seats.length;
+function valid(s){try{const n=s.seats.length;if(s.ver!==VER)return false;
   if(!(int(s.v,1,1e7)&&typeof s.w==='string'&&['lobby','play','round','over'].includes(s.ph)&&int(n,1,4)&&s.seats.every(q=>typeof q.id==='string'&&typeof q.n==='string')))return false;
   if(s.opt.target!==WIN||![0,30,60].includes(s.opt.limit))return false;
   if(s.ph==='lobby')return true;
-  return n>1&&s.hands.length===n&&s.hands.every(tl)&&tl(s.bone)&&s.chain.length<=28&&s.chain.every(c=>c.length===2&&c.every(q=>int(q,0,6)))&&int(s.turn,0,n-1)&&int(s.cs,0,Math.max(0,s.chain.length-1))&&int(s.must,-1,27)&&int(s.pass,0,4)&&s.score.length===(isTeam(s)?2:n)&&s.score.every(q=>int(q,0,99))&&typeof s.any==='boolean'&&int(s.opener,0,n-1)&&Array.isArray(s.five)&&s.five.every(q=>int(q,0,n-1))&&(s.redo===null||int(s.redo[0],0,n-1)&&int(s.redo[1],6,7))&&Array.isArray(s.fed)&&s.fed.length===s.score.length&&(s.ph==='play'||s.res&&int(s.res.win,-1,n-1)&&int(s.res.pts,0,999)&&int(s.res.add,0,99)&&int(s.res.f,0,2)&&int(s.res.dbl,-1,27))&&(!s.last||int(s.last.s,0,n-1)&&(s.last.k!=='play'||int(s.last.t,0,27)))}catch{return false}}
+  return n>1&&s.hands.length===n&&s.hands.every(tl)&&tl(s.bone)&&s.chain.length<=28&&s.chain.every(c=>c.length===2&&c.every(q=>int(q,0,6)))&&int(s.turn,0,n-1)&&int(s.cs,0,Math.max(0,s.chain.length-1))&&int(s.must,-1,27)&&int(s.pass,0,4)&&s.score.length===(isTeam(s)?2:n)&&s.score.every(q=>int(q,0,99))&&typeof s.any==='boolean'&&int(s.opener,-1,n-1)&&Array.isArray(s.five)&&s.five.every(q=>int(q,0,n-1))&&(s.redo===null||int(s.redo[0],0,n-1)&&int(s.redo[1],6,7))&&Array.isArray(s.fed)&&s.fed.length===s.score.length&&(s.ph==='play'||s.res&&int(s.res.win,-1,n-1)&&int(s.res.pts,0,999)&&int(s.res.add,0,99)&&int(s.res.f,0,2)&&int(s.res.dbl,-1,27))&&(!s.last||int(s.last.s,0,n-1)&&(s.last.k!=='play'||int(s.last.t,0,27)))}catch{return false}}
 const newer=(a,b)=>!b||a.v>b.v||a.v===b.v&&a.w>b.w;
 const online=()=>code&&code!=='solo',live=()=>!online()||!!room&&room.connected();
 const mine=()=>S?S.seats.findIndex(q=>q.id===me):-1;
@@ -426,13 +432,17 @@ function why(){if(!room||!live())return NOROOM;
   if(others(code).length)return 'لقينا الطاولة، بس نسختك غير نسخة خويك. حدّثوا الصفحة كلكم وجربوا.';
   const n=around();return n?'أنت متصل، وفيه '+n+' غيرك في اللعبة، بس ما أحد فاتح طاولة برمز '+code+' الحين. اطلب من خويك الرمز الجديد.':'أنت متصل، بس ما فيه أحد غيرك في اللعبة الحين. خل خويك يفتح اللعبة ويسوي طاولة.'}
 const nm=()=>{name=$('nm').value.trim().slice(0,12);if(!name){$('nm').focus();note('اكتب اسمك أول.');return false}store('localStorage','dm.name',name);return true};
-const blank=c=>({c,v:1,w:me,ph:'lobby',opt:{team:true,draw:true,target:WIN,limit:60},seats:[{id:me,n:name,b:0}],hands:[],bone:[],chain:[],cs:0,turn:0,opener:-1,must:-1,pass:0,score:[],fed:[],any:false,five:[],redo:null,rn:0,res:null,last:null});
+const blank=c=>({c,ver:VER,v:1,w:me,ph:'lobby',opt:{team:true,draw:true,target:WIN,limit:60},seats:[{id:me,n:name,b:0}],hands:[],bone:[],chain:[],cs:0,turn:0,opener:-1,must:-1,pass:0,score:[],fed:[],any:false,five:[],redo:null,rn:0,res:null,last:null});
 function open(c,s){code=c;joinT=0;seen={};heard.clear();if(s)take(s);else{S=null;push();joinT=Date.now()+7000;joinEnd=Date.now()+20000;note('ندوّر الطاولة…');sync()}}
 function leave(){code=null;S=null;sel=null;joinT=0;save();push();shut();render()}
 const BOTS=['أبو فهد','العم صالح','أبو تركي'];
 const addBot=s=>{const n=BOTS.find(n=>!s.seats.some(q=>q.n===n));s.seats.push({id:'b'+rid(),n,b:1})};
 function join(c){if(!room)return note('الاتصال باللاعبين غير متاح حاليًا.');if(nm())open(c)}
-let noteT;function note(t,ms){$('net').textContent=t;clearTimeout(noteT);noteT=setTimeout(()=>{noteT=0;netText()},ms||6000)}
+let noteT;/* المتصفح ممكن يحفظ نسخة قديمة: نشيّك على الموقع ونحدّث الصفحة لوحدها، بس مو وسط اللعب */
+async function fresh(){if(S&&S.ph!=='lobby'||!/^https?:/.test(location.protocol))return;
+  try{const x=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-1500'}}),n=+((await x.text()).match(/game-version" content="(\d+)/)||[])[1];
+    if(n>VER&&!(S&&S.ph!=='lobby')&&store('sessionStorage','dm.up')!==n){store('sessionStorage','dm.up',n);location.replace(location.pathname+'?v='+n+(code&&code!=='solo'?'#'+code:location.hash))}}catch{}}
+function note(t,ms){$('net').textContent=t;clearTimeout(noteT);noteT=setTimeout(()=>{noteT=0;netText()},ms||6000)}
 let netState='wait';
 function netText(){$('net').textContent=netState==='wait'?'جاري الاتصال باللاعبين…':netState==='ok'?$('cd').value?'متصل. اكتب اسمك واضغط ادخل.':'متصل. '+(around()?'فيه '+around()+' غيرك في اللعبة الحين.':'ما فيه غيرك في اللعبة الحين.')+' سوّ طاولة أو ادخل طاولة خويك.':'ما قدرنا نوصل لخادم اللعب. تأكد من الإنترنت، ونحاول من جديد تلقائيًا.'}
 $('mk').onclick=()=>{if(!room||!room.connected())return note('الاتصال باللاعبين ما اكتمل. انتظر ثواني أو العب ضد الجهاز.');if(!nm())return;let c;do c=String(1000+Math.floor(Math.random()*9000));while(others(c).length);open(c,blank(c))};
@@ -446,7 +456,7 @@ $('cp').onclick=async()=>{try{await navigator.clipboard.writeText(code);$('cp').
 $('st').onclick=()=>act(startMatch);
 $('draw').onclick=()=>act(drawOne);
 $('snd').onclick=()=>{sound=!sound;$('snd').setAttribute('aria-pressed',sound);$('snd').textContent=sound?'الصوت':'صامت'};
-$('rl').onclick=()=>modal(`<h2>القوانين</h2><ul><li>لكل لاعب 7 أحجار. أول جولة يفتحها صاحب الشيش (6 في 6)، وإذا ما نزل عند أحد فصاحب أكبر دبل.</li><li>إذا أحد جاه 5 أحجار من نفس الرقم، ينعلن للكل إن عنده 5 باب. وإذا جاه 6 أو 7 باب ينعاد التوزيع.</li><li>تنزّل حجر يطابق أحد الطرفين. إذا ما عندك، تسحب من الباقي (إذا كان السحب مفعّل)، وإذا خلص الباقي تفوت.</li><li>اللي يخلّص أحجاره ينحسب له مجموع أحجار الخصوم. كل 10 بنقطة، والباقي ما ينحسب: 27 يعني نقطتين.</li><li>الفطور: ما ينحسب لك شيء لين تفوز بجولة فيها 20 أو أكثر، يعني نقطتين. بعدها تنحسب كل جولاتك.</li><li>الفوز من 11 نقطة.</li><li>إذا قفلت تنتهي الجولة على طول بدون لفة باس، ويفوز صاحب أقل مجموع. وإذا تعادل خصمان ما أحد ياخذ شيء.</li><li>قفلة الدبل: إذا ما بقى يركب إلا دبل واحد، ينزل إجباري من صاحبه ويقفلها، سواء الشيش أو غيره.</li><li>في الشراكة، الفريق الفايز يفتح الجولة الجاية: أي واحد من الاثنين، بس لازم بدبل. إذا ما عندهم دبل يفتح الفايز باللي يبيه.</li><li>في الفردي، الفايز يفتح باللي يبيه.</li><li>في الشراكة خويك هو اللي قدامك، ونقاطكم وحدة.</li></ul><div class="row"><button class="go" data-a="ok">تمام</button></div>`,{ok(){shut();render()}});
+$('rl').onclick=()=>modal(`<h2>القوانين</h2><ul><li>لكل لاعب 7 أحجار. أول جولة يفتحها صاحب الشيش (6 في 6)، وإذا ما نزل عند أحد فصاحب أكبر دبل.</li><li>إذا أحد جاه 5 أحجار من نفس الرقم، ينعلن للكل إن عنده 5 باب. وإذا جاه 6 أو 7 باب ينعاد التوزيع.</li><li>تنزّل حجر يطابق أحد الطرفين. إذا ما عندك، تسحب من الباقي (إذا كان السحب مفعّل)، وإذا خلص الباقي تفوت.</li><li>اللي يخلّص أحجاره ينحسب له مجموع أحجار الخصوم. كل 10 بنقطة، والباقي ما ينحسب: 27 يعني نقطتين.</li><li>الفطور: ما ينحسب لك شيء لين تفوز بجولة فيها 20 أو أكثر، يعني نقطتين. بعدها تنحسب كل جولاتك.</li><li>الفوز من 11 نقطة.</li><li>إذا قفلت تنتهي الجولة على طول بدون لفة باس، ويفوز صاحب أقل مجموع. وإذا تعادل خصمان ما أحد ياخذ شيء.</li><li>قفلة الدبل: إذا ما بقى يركب إلا دبل واحد، ينزل إجباري من صاحبه ويقفلها، سواء الشيش أو غيره.</li><li>بعد أي قفلة، الجولة الجاية يفتحها الشيش إجباري، من أي فريق كان.</li><li>إذا فاز فريق بدون قفلة، هو اللي يفتح: لو الشيش عند واحد منهم ينزل إجباري، وإذا ما كان معهم يفتح أي واحد من الاثنين بدبل. إذا ما عندهم ولا دبل يفتح الفايز باللي يبيه.</li><li>في الفردي بدون قفلة، الفايز يفتح باللي يبيه.</li><li>في الشراكة خويك هو اللي قدامك، ونقاطكم وحدة.</li></ul><div class="row"><button class="go" data-a="ok">تمام</button></div>`,{ok(){shut();render()}});
 const SAY=['كفو!','يا سلام','العب يا شيخ','قفّلها','هههههه','حظ والله'];
 $('says').innerHTML=SAY.map((t,i)=>`<button data-i="${i}">${t}</button>`).join('');
 $('talk').onclick=()=>{$('says').hidden=!$('says').hidden};
@@ -534,8 +544,8 @@ function status(){
   $('wrap').style.setProperty('--p',lim&&here(q)?Math.max(0,left/lim).toFixed(3):1);
   if(!live())t='انقطع الاتصال، نحاول نرجّعه…';
   else if(S.ph!=='play')t='انتهت الجولة';
-  else if(my)t=Date.now()<tip?'اسحب الحجر وحطه على الطاولة':(moves(S,m).length?S.any&&!S.chain.length?'فريقكم يفتح، نزّل دبل':sel!==null&&!dg?'اختر الطرف':S.must>=0?'دورك، افتح بهذا الحجر':'دورك!':canDraw(S)?'دورك، ما عندك حجر، اسحب':'ما عندك حجر، باس')+clock;
-  else t=S.any&&!S.chain.length?'فريق '+q.n+' يفتح بدبل'+clock:'دور '+q.n+clock;
+  else if(my)t=Date.now()<tip?'اسحب الحجر وحطه على الطاولة':(moves(S,m).length?S.any&&!S.chain.length?'فريقكم يفتح، نزّل دبل':sel!==null&&!dg?'اختر الطرف':S.must===27?'دورك، افتح بالشيش إجباري':S.must>=0?'دورك، افتح بهذا الحجر':'دورك!':canDraw(S)?'دورك، ما عندك حجر، اسحب':'ما عندك حجر، باس')+clock;
+  else t=S.any&&!S.chain.length?'فريق '+q.n+' يفتح بدبل'+clock:S.must===27?q.n+' يفتح بالشيش'+clock:'دور '+q.n+clock;
   if($('msg').textContent!==t){const e=document.createElement('span');e.textContent=t;$('msg').replaceChildren(e)}$('msg').className=my?'on':''}
 function hand(){
   const m=mine(),el=$('hand'),my=canAct(S,m)&&live(),h=S.hands[Math.max(0,m)],mv=my?moves(S,m):[],n=h.length;
@@ -597,7 +607,7 @@ function invited(){const c=(location.hash.match(/^#(\d{4})$/)||[])[1];if(!c||S)r
 addEventListener('hashchange',invited);
 
 /* ---------- start ---------- */
-$('nm').value=name;netText();
+$('nm').value=name;netText();$('ver').textContent='نسخة '+VER;fresh();setInterval(fresh,60000);addEventListener('visibilitychange',()=>{if(!document.hidden)fresh()});
 const ro=new ResizeObserver(()=>{if(S&&S.ph!=='lobby'){hand();board()}});ro.observe($('board'));
 function boot(d){const o=store('sessionStorage','dm.sess')||(d&&d.sess);if(o&&o.code&&valid(o.s)&&!S){me=o.id;const q=o.s.seats.find(q=>q.id===me);name=q?q.n:name;open(o.code,copy(o.s))}else render()}
 const hot=window.claude&&window.claude.hot;hot?.snapshot?.(()=>({sess:code&&S?{code,id:me,s:S,t:Date.now()}:null}));
